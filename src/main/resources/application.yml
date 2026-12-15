@@ -3,6 +3,8 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/library}
     username: ${DB_USER:library}
     password: ${DB_PASSWORD}
+    hikari:
+      connection-init-sql: SET lock_timeout = 3000
   jpa:
     open-in-view: false
     hibernate:

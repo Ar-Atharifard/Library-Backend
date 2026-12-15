@@ -10,9 +10,11 @@ Copy `.env.example` to `.env`. Set `DB_PASSWORD` and `LIBRARY_JWT_SECRET` to sep
 docker compose up --build
 ```
 
+Compose is for local evaluation. It keeps book and loan data in the `library-data` volume. Use `docker compose down` to stop the stack and keep the data. Use `docker compose down -v` only to reset a disposable database.
+
 Open [Swagger UI](http://localhost:8080/swagger-ui.html). The [OpenAPI document](http://localhost:8080/v3/api-docs) can also be imported into Postman.
 
-Register a user and log in with the same email and password. Paste the returned `accessToken` into Swagger's **Authorize** dialog. Use the bootstrap credentials to log in as an admin. Once the admin exists, the bootstrap settings can be removed. Changing the bootstrap password does not reset an existing admin's password.
+Register a user and log in with the same email and password. Paste the returned `accessToken` into Swagger's **Authorize** dialog. Use the bootstrap credentials to log in as an admin. Repeated startup keeps the existing admin account. Once the admin exists, the bootstrap settings can be removed. Changing the bootstrap password does not reset an existing admin's password.
 
 | Operation | Endpoint |
 | --- | --- |
@@ -28,7 +30,7 @@ Book search accepts `q`, `category`, `available`, `sort=title,asc`, `page` and `
 
 ## Lending rules
 
-The app is a layered monolith with packages for auth, catalog, lending, and reservations. Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. Checkout is a plain Java use case that owns the `BorrowingStore` interface. The JPA adapter implements it, the service keeps the operation in one transaction, and the HTTP layer maps checkout rejections to problem responses. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books.
+The app is a layered monolith with packages for auth, catalog, lending, and reservations. Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. Checkout is a plain Java use case that owns the `BorrowingStore` interface. The JPA adapter implements it, the service keeps the operation in one transaction, and the HTTP layer maps checkout rejections to problem responses. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books. A database lock wait longer than three seconds returns `409 concurrent_change`; retry the request after the competing transaction finishes.
 
 A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. A hold expires after 48 hours. A cancelled or expired hold passes to the next waiting member, or goes back into stock. Expired holds are released by a job that runs every minute. Loan history keeps the title recorded at checkout, including for deleted books.
 

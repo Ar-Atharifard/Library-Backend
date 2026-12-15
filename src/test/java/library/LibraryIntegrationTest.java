@@ -1,6 +1,7 @@
 package library;
 
 import java.time.*;
+import javax.sql.DataSource;
 import library.auth.Member;
 import library.auth.MemberRepository;
 import library.catalog.CatalogService;
@@ -30,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = "jdbc:postgresql:.*")
 class LibraryIntegrationTest {
     @Autowired MockMvc api;
+    @Autowired DataSource dataSource;
     @Autowired CatalogService catalog;
     @Autowired LendingService lending;
     @Autowired MemberRepository members;
@@ -40,6 +42,44 @@ class LibraryIntegrationTest {
     @BeforeEach
     void resetClock() {
         now.set(Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void concurrentAdminBootstrapInsertsOnce() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        var gate = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> insert = () -> {
+                gate.await(5, TimeUnit.SECONDS);
+                return members.insertAdminIfAbsent(email, "test-hash");
+            };
+            var first = pool.submit(insert);
+            var second = pool.submit(insert);
+            assertEquals(1, first.get(10, TimeUnit.SECONDS) + second.get(10, TimeUnit.SECONDS));
+            assertEquals(0, members.insertAdminIfAbsent(email, "another-hash"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void checkoutReportsLockTimeoutAndCanBeRetried() throws Exception {
+        long book = book(1);
+        String user = token("USER");
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("select id from book where id = ? for update")) {
+                lock.setLong(1, book);
+                lock.execute();
+                api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", user))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("concurrent_change"));
+            } finally {
+                connection.rollback();
+            }
+        }
+        api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", user))
+            .andExpect(status().isCreated());
     }
 
     @Test

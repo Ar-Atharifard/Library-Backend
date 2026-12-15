@@ -56,10 +56,8 @@ class Accounts {
                 throw new IllegalArgumentException("Provide an admin email and a 12–128 character password.");
             }
             String normalized = email(email);
-            var existing = members.findByEmail(normalized);
-            if (existing.isEmpty()) {
-                members.save(new Member(normalized, passwords.encode(password), "ADMIN"));
-            } else if (!existing.get().role.equals("ADMIN")) {
+            if (members.insertAdminIfAbsent(normalized, passwords.encode(password)) == 0
+                    && !members.findByEmail(normalized).orElseThrow().role.equals("ADMIN")) {
                 throw new IllegalStateException("Admin email belongs to an existing user.");
             }
         };
