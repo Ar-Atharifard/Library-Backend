@@ -1,0 +1,44 @@
+# Library API
+
+Java 17 target, Java 21 container runtime, Spring Boot 3.5.16, springdoc 2.8.17 and PostgreSQL 17.
+
+## Run locally
+
+Copy `.env.example` to `.env`. Set `DB_PASSWORD` and `LIBRARY_JWT_SECRET` to separate random values. Run `openssl rand -hex 32` for each. Set `LIBRARY_ADMIN_EMAIL` and `LIBRARY_ADMIN_PASSWORD` for the first run. Passwords must be 12–128 characters.
+
+```sh
+docker compose up --build
+```
+
+Open [Swagger UI](http://localhost:8080/swagger-ui.html). The [OpenAPI document](http://localhost:8080/v3/api-docs) can also be imported into Postman.
+
+Register a user and log in with the same email and password. Paste the returned `accessToken` into Swagger's **Authorize** dialog. Use the bootstrap credentials to log in as an admin. Once the admin exists, the bootstrap settings can be removed. Changing the bootstrap password does not reset an existing admin's password.
+
+| Operation | Endpoint |
+| --- | --- |
+| Register or log in | `POST /api/auth/register`, `POST /api/auth/login` |
+| Browse books | `GET /api/books`, `GET /api/books/{id}` |
+| Manage books (admin) | `POST /api/books`, `PUT /api/books/{id}`, `DELETE /api/books/{id}` |
+| Borrow and return | `POST /api/me/loans/{bookId}`, `POST /api/me/loans/{id}/return` |
+| Loan history | `GET /api/me/loans` (use `active=true` for current loans) |
+| Join queue or check assignment | `PUT /api/me/reservations/{bookId}`, `GET /api/me/reservations/{bookId}` |
+| Record fine settlement (admin) | `PUT /api/admin/loans/{id}/settlement` |
+
+Book search accepts `q`, `category`, `available`, `sort=title,asc`, `page` and `size`. Pagination starts at zero. Stock updates take the total copy count and derive available copies from active loans and assigned reservations.
+
+## Lending rules
+
+Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books.
+
+A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. Holds have no expiry. An assigned copy is excluded from public availability and prevents deletion until claimed and returned. Deleted books retain their IDs for loan history.
+
+Due dates and late days use UTC calendar dates. The daily fine defaults to 10,000 IRR and can be set with `LIBRARY_DAILY_FINE`. The admin settlement endpoint records payment handled outside the service.
+
+## Tests
+
+`mvn test` runs the unit tests. To include integration tests, point the suite at a disposable PostgreSQL database. The suite applies migrations and writes test records.
+
+```sh
+TEST_DB_URL=jdbc:postgresql://localhost:5432/library_test \
+TEST_DB_USER=library TEST_DB_PASSWORD=library mvn verify
+```

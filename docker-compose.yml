@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: library
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - library-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "library", "-d", "library"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  api:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/library
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      LIBRARY_JWT_SECRET: ${LIBRARY_JWT_SECRET:?Set LIBRARY_JWT_SECRET}
+      LIBRARY_ADMIN_EMAIL: ${LIBRARY_ADMIN_EMAIL:-}
+      LIBRARY_ADMIN_PASSWORD: ${LIBRARY_ADMIN_PASSWORD:-}
+      LIBRARY_DAILY_FINE: ${LIBRARY_DAILY_FINE:-10000}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  library-data:
