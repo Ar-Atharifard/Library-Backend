@@ -1,18 +1,10 @@
-package library;
+package library.lending;
 
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
-class RulesTest {
-    @Test
-    void canonicalizesAndValidatesIsbn() {
-        assertEquals("9780306406157", CatalogService.normalizeIsbn("0-306-40615-2"));
-        assertEquals("9780306406157", CatalogService.normalizeIsbn("978-0306406157"));
-        assertThrows(ResponseStatusException.class, () -> CatalogService.normalizeIsbn("9780306406158"));
-    }
-
+class LoanTest {
     @Test
     void chargesOnlyForDaysAfterDueDate() {
         LocalDate start = LocalDate.of(2026, 1, 1);

@@ -1,4 +1,4 @@
-package library;
+package library.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;

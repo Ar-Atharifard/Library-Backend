@@ -1,6 +1,10 @@
 package library;
 
 import java.time.*;
+import library.auth.Member;
+import library.auth.MemberRepository;
+import library.catalog.CatalogService;
+import library.lending.LendingService;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -26,7 +30,7 @@ class LibraryIntegrationTest {
     @Autowired MockMvc api;
     @Autowired CatalogService catalog;
     @Autowired LendingService lending;
-    @Autowired Members members;
+    @Autowired MemberRepository members;
     @Autowired AtomicReference<Instant> now;
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     private static final AtomicInteger nextIsbn = new AtomicInteger(ThreadLocalRandom.current().nextInt(90_000_000));
@@ -111,12 +115,12 @@ class LibraryIntegrationTest {
     @Test
     void rejectsBadCredentialsAndDuplicateAccounts() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
-        String body = json.writeValueAsString(new AuthController.Credentials(email, "test-password-long"));
+        String body = json.writeValueAsString(java.util.Map.of("email", email, "password", "test-password-long"));
         api.perform(post("/api/auth/register").contentType("application/json").content(body))
             .andExpect(status().isCreated());
         api.perform(post("/api/auth/register").contentType("application/json").content(body))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
-        String badLogin = json.writeValueAsString(new AuthController.Credentials(email, "incorrect-password"));
+        String badLogin = json.writeValueAsString(java.util.Map.of("email", email, "password", "incorrect-password"));
         api.perform(post("/api/auth/login").contentType("application/json").content(badLogin))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
         api.perform(get("/api/books").header("Authorization", "Bearer invalid"))
@@ -188,7 +192,8 @@ class LibraryIntegrationTest {
             .andExpect(status().isCreated()).andReturn();
         long id = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
         api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", other))
-            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.code").value("book_unavailable"));
         api.perform(put("/api/me/reservations/{bookId}", book).header("Authorization", other))
             .andExpect(status().isOk()).andExpect(jsonPath("$.assigned").value(false));
         api.perform(get("/api/me/reservations/{bookId}", book).header("Authorization", owner))
@@ -203,6 +208,10 @@ class LibraryIntegrationTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.fine").value(0));
         api.perform(get("/api/me/reservations/{bookId}", book).header("Authorization", other))
             .andExpect(status().isOk()).andExpect(jsonPath("$.assigned").value(true));
+        api.perform(delete("/api/me/reservations/{bookId}", book).header("Authorization", other))
+            .andExpect(status().isNoContent());
+        api.perform(get("/api/me/reservations/{bookId}", book).header("Authorization", other))
+            .andExpect(status().isNotFound());
         api.perform(get("/api/me/loans").param("active", "true").header("Authorization", owner))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
         api.perform(get("/api/me/loans").header("Authorization", owner))
@@ -237,10 +246,55 @@ class LibraryIntegrationTest {
         assertEquals(0, catalog.get(book).availableCopies());
     }
 
+    @Test
+    void expiredHoldMovesToNextMemberAndCancellationReleasesStock() throws Exception {
+        long book = book(1);
+        long borrower = member();
+        long first = member();
+        long second = member();
+        long loan = lending.borrow(borrower, book).id();
+        lending.reserve(first, book);
+        lending.reserve(second, book);
+        lending.returnLoan(borrower, loan);
+
+        Instant deadline = now.get().plus(Duration.ofHours(48));
+        assertEquals(deadline, lending.reservation(first, book).expiresAt());
+        now.set(deadline.minusSeconds(1));
+        lending.expireReservations(book);
+        assertTrue(lending.reservation(first, book).assigned());
+        now.set(deadline);
+        assertConflict(() -> lending.borrow(first, book));
+
+        assertRace(() -> lending.expireReservations(book), () -> lending.borrow(first, book));
+        lending.expireReservations(book);
+        assertTrue(lending.reservation(second, book).assigned());
+        assertEquals(0, catalog.get(book).availableCopies());
+        lending.cancelReservation(second, book);
+        lending.cancelReservation(second, book);
+        assertEquals(1, catalog.get(book).availableCopies());
+    }
+
+    @Test
+    void cancellingWaitingMemberDoesNotReleaseAnotherMembersHold() {
+        long book = book(1);
+        long borrower = member();
+        long first = member();
+        long second = member();
+        long loan = lending.borrow(borrower, book).id();
+        lending.reserve(first, book);
+        lending.reserve(second, book);
+        lending.returnLoan(borrower, loan);
+
+        lending.cancelReservation(second, book);
+        assertTrue(lending.reservation(first, book).assigned());
+        assertEquals(0, catalog.get(book).availableCopies());
+        lending.borrow(first, book);
+    }
+
     private String token(String role) throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         String password = "test-password-long";
-        String body = json.writeValueAsString(new AuthController.Credentials(email, password));
+        String body = json.writeValueAsString(java.util.Map.of("email", email, "password", password));
         if (role.equals("USER")) {
             api.perform(post("/api/auth/register").contentType("application/json").content(body))
                 .andExpect(status().isCreated());
@@ -255,7 +309,7 @@ class LibraryIntegrationTest {
     }
 
     private long member() {
-        return members.save(new Member(UUID.randomUUID() + "@example.test", "unused", "USER")).id;
+        return members.save(new Member(UUID.randomUUID() + "@example.test", "unused", "USER")).id();
     }
 
     private long book(int copies) {

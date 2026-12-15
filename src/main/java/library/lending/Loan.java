@@ -1,4 +1,4 @@
-package library;
+package library.lending;
 
 import jakarta.persistence.*;
 import java.time.LocalDate;

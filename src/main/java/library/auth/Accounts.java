@@ -1,7 +1,5 @@
-package library;
+package library.auth;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
 import java.time.*;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,43 +10,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-
-@RestController
-@RequestMapping("/api/auth")
-class AuthController {
-    record Credentials(@NotBlank @Email @Size(max = 254) String email,
-                       @NotBlank @Size(min = 12, max = 128) String password) {}
-    record Token(String accessToken, String tokenType, long expiresIn) {}
-
-    private final Accounts accounts;
-
-    AuthController(Accounts accounts) {
-        this.accounts = accounts;
-    }
-
-    @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    void register(@Valid @RequestBody Credentials credentials) {
-        accounts.register(credentials);
-    }
-
-    @PostMapping("/login")
-    Token login(@Valid @RequestBody Credentials credentials) {
-        return accounts.login(credentials);
-    }
-}
 
 @Service
 class Accounts {
-    private final Members members;
+    private final MemberRepository members;
     private final PasswordEncoder passwords;
     private final JwtEncoder tokens;
     private final Clock clock;
     private final String dummyHash;
 
-    Accounts(Members members, PasswordEncoder passwords, JwtEncoder tokens, Clock clock) {
+    Accounts(MemberRepository members, PasswordEncoder passwords, JwtEncoder tokens, Clock clock) {
         this.members = members;
         this.passwords = passwords;
         this.tokens = tokens;

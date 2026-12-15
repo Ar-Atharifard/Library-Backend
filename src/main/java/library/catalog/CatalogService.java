@@ -1,5 +1,6 @@
-package library;
+package library.catalog;
 
+import library.reservation.ReservationQueue;
 import jakarta.validation.constraints.*;
 import java.util.Locale;
 import org.springframework.data.domain.*;
@@ -9,33 +10,33 @@ import static library.ApiError.*;
 
 @Service
 @Transactional(readOnly = true)
-class CatalogService {
-    record Input(@NotBlank @Size(max = 250) String title,
+public class CatalogService {
+    public record Input(@NotBlank @Size(max = 250) String title,
                  @NotBlank @Size(max = 250) String author,
                  @NotBlank @Size(max = 100) String category,
                  @NotBlank @Size(max = 32) String isbn,
                  @NotNull @Min(1) Integer totalCopies) {}
 
-    record View(long id, String title, String author, String category, String isbn,
+    public record View(long id, String title, String author, String category, String isbn,
                 int totalCopies, int availableCopies) {
         View(Book b) {
             this(b.id, b.title, b.author, b.category, b.isbn, b.totalCopies, b.availableCopies);
         }
     }
 
-    private final Books books;
-    private final LendingService lending;
+    private final BookRepository books;
+    private final ReservationQueue queue;
 
-    CatalogService(Books books, LendingService lending) {
+    CatalogService(BookRepository books, ReservationQueue queue) {
         this.books = books;
-        this.lending = lending;
+        this.queue = queue;
     }
 
-    View get(long id) {
+    public View get(long id) {
         return books.findByIdAndDeletedFalse(id).map(View::new).orElseThrow(() -> missing("Book"));
     }
 
-    Page<View> list(String query, String category, Boolean available, Pageable page) {
+    public Page<View> list(String query, String category, Boolean available, Pageable page) {
         String pattern = "%" + query.strip().toLowerCase(Locale.ROOT)
             .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         return books.search(pattern, category == null ? null : category.strip().toLowerCase(Locale.ROOT),
@@ -43,7 +44,7 @@ class CatalogService {
     }
 
     @Transactional
-    View create(Input input) {
+    public View create(Input input) {
         Book book = new Book();
         edit(book, input);
         book.availableCopies = book.totalCopies;
@@ -51,20 +52,20 @@ class CatalogService {
     }
 
     @Transactional
-    View update(long id, Input input) {
+    public View update(long id, Input input) {
         Book book = locked(id);
         int committed = book.totalCopies - book.availableCopies;
-        if (input.totalCopies() < committed) throw conflict("Copies are on loan or reserved.");
+        if (input.totalCopies() < committed) throw conflict("copies_committed", "Copies are on loan or reserved.");
         edit(book, input);
         book.availableCopies = book.totalCopies - committed;
-        while (book.availableCopies > 0 && lending.assignNext(id)) book.availableCopies--;
+        while (book.availableCopies > 0 && queue.assignNext(id)) book.availableCopies--;
         return new View(book);
     }
 
     @Transactional
-    void delete(long id) {
+    public void delete(long id) {
         Book book = locked(id);
-        if (book.totalCopies != book.availableCopies) throw conflict("Copies are on loan or reserved.");
+        if (book.totalCopies != book.availableCopies) throw conflict("copies_committed", "Copies are on loan or reserved.");
         book.deleted = true;
     }
 

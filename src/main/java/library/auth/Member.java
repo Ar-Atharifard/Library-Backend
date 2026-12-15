@@ -1,9 +1,9 @@
-package library;
+package library.auth;
 
 import jakarta.persistence.*;
 
 @Entity
-class Member {
+public class Member {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
     String email;
@@ -12,7 +12,11 @@ class Member {
 
     protected Member() {}
 
-    Member(String email, String passwordHash, String role) {
+    public long id() {
+        return id;
+    }
+
+    public Member(String email, String passwordHash, String role) {
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
