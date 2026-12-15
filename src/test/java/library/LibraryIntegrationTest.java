@@ -108,6 +108,135 @@ class LibraryIntegrationTest {
             .andExpect(status().isNotFound());
     }
 
+    @Test
+    void rejectsBadCredentialsAndDuplicateAccounts() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        String body = json.writeValueAsString(new AuthController.Credentials(email, "test-password-long"));
+        api.perform(post("/api/auth/register").contentType("application/json").content(body))
+            .andExpect(status().isCreated());
+        api.perform(post("/api/auth/register").contentType("application/json").content(body))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        String badLogin = json.writeValueAsString(new AuthController.Credentials(email, "incorrect-password"));
+        api.perform(post("/api/auth/login").contentType("application/json").content(badLogin))
+            .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+        api.perform(get("/api/books").header("Authorization", "Bearer invalid"))
+            .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+        now.set(Instant.now().minus(Duration.ofHours(2)));
+        var expired = api.perform(post("/api/auth/login").contentType("application/json").content(body))
+            .andExpect(status().isOk()).andReturn();
+        String expiredToken = json.readTree(expired.getResponse().getContentAsString()).get("accessToken").asText();
+        api.perform(get("/api/books").header("Authorization", "Bearer " + expiredToken))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void filtersAndPaginatesCatalogWithStableOrder() throws Exception {
+        String category = UUID.randomUUID().toString();
+        long first = catalog.create(input("A title", "Matching author", category, 1)).id();
+        long second = catalog.create(input("B matching title", "Author", category, 1)).id();
+        long unavailable = catalog.create(input("C matching title", "Author", category, 1)).id();
+        catalog.create(input("D matching title", "Author", "Other", 1));
+        catalog.create(input("Unrelated", "Author", category, 1));
+        lending.borrow(member(), unavailable);
+        String user = token("USER");
+        for (int page = 0; page < 2; page++) {
+            api.perform(get("/api/books").param("q", "MATCHING").param("category", category)
+                .param("available", "true").param("size", "1").param("page", Integer.toString(page))
+                .param("sort", "title,desc").header("Authorization", user))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(2))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(page == 0 ? second : first));
+        }
+        api.perform(get("/api/books").param("sort", "deleted,asc").header("Authorization", user))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void validatesIsbnAndPreservesCommittedStockOnUpdate() throws Exception {
+        String admin = token("ADMIN");
+        var input = input("First edition", "Author", "Fiction", 2);
+        String body = json.writeValueAsString(input);
+        var created = api.perform(post("/api/books").header("Authorization", admin)
+            .contentType("application/json").content(body))
+            .andExpect(status().isCreated()).andReturn();
+        long id = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        api.perform(post("/api/books").header("Authorization", admin)
+            .contentType("application/json").content(body))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        lending.borrow(member(), id);
+        lending.borrow(member(), id);
+        long waiting = member();
+        lending.reserve(waiting, id);
+        var tooFew = new CatalogService.Input(input.title(), input.author(), input.category(), input.isbn(), 1);
+        api.perform(put("/api/books/{id}", id).header("Authorization", admin)
+            .contentType("application/json").content(json.writeValueAsString(tooFew)))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        var expanded = new CatalogService.Input("Second edition", input.author(), input.category(), input.isbn(), 4);
+        api.perform(put("/api/books/{id}", id).header("Authorization", admin)
+            .contentType("application/json").content(json.writeValueAsString(expanded)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Second edition"))
+            .andExpect(jsonPath("$.availableCopies").value(1));
+        assertTrue(lending.reservation(waiting, id).assigned());
+    }
+
+    @Test
+    void loanEndpointsScopeHistoryAndReturnsToOwner() throws Exception {
+        String owner = token("USER");
+        String other = token("USER");
+        long book = book(1);
+        var created = api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", owner))
+            .andExpect(status().isCreated()).andReturn();
+        long id = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", other))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        api.perform(put("/api/me/reservations/{bookId}", book).header("Authorization", other))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.assigned").value(false));
+        api.perform(get("/api/me/reservations/{bookId}", book).header("Authorization", owner))
+            .andExpect(status().isNotFound());
+        api.perform(get("/api/me/loans").header("Authorization", other))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        api.perform(post("/api/me/loans/{id}/return", id).header("Authorization", other))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.status").value(404));
+        api.perform(put("/api/admin/loans/{id}/settlement", id).header("Authorization", other))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
+        api.perform(post("/api/me/loans/{id}/return", id).header("Authorization", owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.fine").value(0));
+        api.perform(get("/api/me/reservations/{bookId}", book).header("Authorization", other))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.assigned").value(true));
+        api.perform(get("/api/me/loans").param("active", "true").header("Authorization", owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0));
+        api.perform(get("/api/me/loans").header("Authorization", owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].bookId").value(book))
+            .andExpect(jsonPath("$.items[0].returnedOn").isNotEmpty());
+    }
+
+    @Test
+    void concurrentReturnAssignsOnlyOneHold() throws Exception {
+        long book = book(1);
+        long borrower = member();
+        long first = member();
+        long second = member();
+        long loan = lending.borrow(borrower, book).id();
+        assertEquals(lending.reserve(first, book), lending.reserve(first, book));
+        lending.reserve(second, book);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var gate = new CyclicBarrier(2);
+            Callable<LendingService.LoanView> task = () -> {
+                gate.await(5, TimeUnit.SECONDS);
+                return lending.returnLoan(borrower, loan);
+            };
+            var a = pool.submit(task);
+            var b = pool.submit(task);
+            assertEquals(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue(lending.reservation(first, book).assigned());
+        assertFalse(lending.reservation(second, book).assigned());
+        assertEquals(0, catalog.get(book).availableCopies());
+    }
+
     private String token(String role) throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         String password = "test-password-long";
@@ -130,11 +259,14 @@ class LibraryIntegrationTest {
     }
 
     private long book(int copies) {
+        return catalog.create(input("Test book", "Author", "Fiction", copies)).id();
+    }
+
+    private static CatalogService.Input input(String title, String author, String category, int copies) {
         String body = "9787" + "%08d".formatted(nextIsbn.incrementAndGet());
         int checksum = 0;
         for (int i = 0; i < body.length(); i++) checksum += (i % 2 == 0 ? 1 : 3) * (body.charAt(i) - '0');
-        return catalog.create(new CatalogService.Input("Test book", "Author", "Fiction",
-            body + ((10 - checksum % 10) % 10), copies)).id();
+        return new CatalogService.Input(title, author, category, body + ((10 - checksum % 10) % 10), copies);
     }
 
     private static void assertConflict(Runnable action) {
@@ -147,7 +279,8 @@ class LibraryIntegrationTest {
         try {
             var a = pool.submit(() -> compete(gate, first));
             var b = pool.submit(() -> compete(gate, second));
-            assertEquals(610, a.get(10, TimeUnit.SECONDS) + b.get(10, TimeUnit.SECONDS));
+            assertEquals(java.util.List.of(201, 409), java.util.stream.Stream.of(
+                a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)).sorted().toList());
         } finally {
             pool.shutdownNow();
         }
