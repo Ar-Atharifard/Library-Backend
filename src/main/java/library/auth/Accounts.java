@@ -1,5 +1,6 @@
 package library.auth;
 
+import jakarta.validation.Validator;
 import java.time.*;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,13 +50,14 @@ class Accounts {
 
     @Bean
     ApplicationRunner bootstrapAdmin(@Value("${library.admin-email:}") String email,
-                                     @Value("${library.admin-password:}") String password) {
+                                     @Value("${library.admin-password:}") String password, Validator validator) {
         return args -> {
             if (email.isBlank() && password.isEmpty()) return;
-            if (email.isBlank() || password.isBlank() || password.length() < 12 || password.length() > 128) {
-                throw new IllegalArgumentException("Provide an admin email and a 12–128 character password.");
-            }
             String normalized = email(email);
+            var credentials = new AuthController.Credentials(normalized, password);
+            if (!validator.validate(credentials).isEmpty()) {
+                throw new IllegalArgumentException("Provide a valid admin email and a 12–128 character password.");
+            }
             if (members.insertAdminIfAbsent(normalized, passwords.encode(password)) == 0
                     && !members.findByEmail(normalized).orElseThrow().role.equals("ADMIN")) {
                 throw new IllegalStateException("Admin email belongs to an existing user.");

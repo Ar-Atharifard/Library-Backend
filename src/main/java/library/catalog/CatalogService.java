@@ -11,9 +11,9 @@ import static library.ApiError.*;
 @Service
 @Transactional(readOnly = true)
 public class CatalogService {
-    public record Input(@NotBlank @Size(max = 250) String title,
-                 @NotBlank @Size(max = 250) String author,
-                 @NotBlank @Size(max = 100) String category,
+    public record Input(@NotBlank @Size(max = 250) @Pattern(regexp = "[^\\x00]*", message = "must not contain a null character") String title,
+                 @NotBlank @Size(max = 250) @Pattern(regexp = "[^\\x00]*", message = "must not contain a null character") String author,
+                 @NotBlank @Size(max = 100) @Pattern(regexp = "[^\\x00]*", message = "must not contain a null character") String category,
                  @NotBlank @Size(max = 32) String isbn,
                  @NotNull @Min(1) Integer totalCopies) {}
 
@@ -37,6 +37,9 @@ public class CatalogService {
     }
 
     public Page<View> list(String query, String category, Boolean available, Pageable page) {
+        if (query.indexOf(0) >= 0 || (category != null && category.indexOf(0) >= 0)) {
+            throw invalid("Search parameters must not contain a null character.");
+        }
         String pattern = "%" + query.strip().toLowerCase(Locale.ROOT)
             .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         return books.search(pattern, category == null ? null : category.strip().toLowerCase(Locale.ROOT),

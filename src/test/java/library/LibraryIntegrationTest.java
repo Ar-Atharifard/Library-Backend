@@ -198,6 +198,36 @@ class LibraryIntegrationTest {
     }
 
     @Test
+    void rejectsWrongJsonTypesWithoutCreatingBooks() throws Exception {
+        String admin = token("ADMIN");
+        var input = input("Valid title", "Author", "Fiction", 1);
+        for (var invalid : java.util.Map.<String, Object>of(
+                "title", 123, "totalCopies", 1.9, "category", true).entrySet()) {
+            var body = new java.util.HashMap<String, Object>(java.util.Map.of(
+                "title", input.title(), "author", input.author(), "category", input.category(),
+                "isbn", input.isbn(), "totalCopies", input.totalCopies()));
+            body.put(invalid.getKey(), invalid.getValue());
+            api.perform(post("/api/books").header("Authorization", admin)
+                .contentType("application/json").content(json.writeValueAsString(body)))
+                .andExpect(status().isBadRequest());
+        }
+        api.perform(post("/api/books").header("Authorization", admin)
+            .contentType("application/json").content(json.writeValueAsString(input)))
+            .andExpect(status().isCreated());
+    }
+
+    @Test
+    void rejectsNullCharactersAsInvalidInput() throws Exception {
+        String admin = token("ADMIN");
+        var input = input("Invalid" + (char) 0, "Author", "Fiction", 1);
+        api.perform(post("/api/books").header("Authorization", admin)
+            .contentType("application/json").content(json.writeValueAsString(input)))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.title").exists());
+        api.perform(get("/api/books").header("Authorization", admin).param("q", "Invalid" + (char) 0))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void validatesIsbnAndPreservesCommittedStockOnUpdate() throws Exception {
         String admin = token("ADMIN");
         var input = input("First edition", "Author", "Fiction", 2);
