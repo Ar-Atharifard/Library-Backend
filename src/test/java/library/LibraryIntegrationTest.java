@@ -82,6 +82,9 @@ class LibraryIntegrationTest {
         long claimed = lending.borrow(first, book).id();
         lending.returnLoan(first, claimed);
         assertTrue(lending.reservation(second, book).assigned());
+        assertEquals("Test book", lending.history(borrower, false,
+            org.springframework.data.domain.PageRequest.of(0, 20)).getContent().stream()
+            .filter(entry -> entry.id() == loan).findFirst().orElseThrow().bookTitle());
     }
 
     @Test

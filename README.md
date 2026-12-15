@@ -30,7 +30,7 @@ Book search accepts `q`, `category`, `available`, `sort=title,asc`, `page` and `
 
 Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books.
 
-A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. Holds have no expiry. An assigned copy is excluded from public availability and prevents deletion until claimed and returned. Deleted books retain their IDs for loan history.
+A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. Holds have no expiry. An assigned copy is excluded from public availability and prevents deletion until claimed and returned. Loan history keeps the title recorded at checkout, including for deleted books.
 
 Due dates and late days use UTC calendar dates. The daily fine defaults to 10,000 IRR and can be set with `LIBRARY_DAILY_FINE`. The admin settlement endpoint records payment handled outside the service.
 

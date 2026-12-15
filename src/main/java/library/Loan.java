@@ -10,6 +10,7 @@ class Loan {
     Long id;
     Long memberId;
     Long bookId;
+    String bookTitle;
     LocalDate borrowedOn;
     LocalDate dueOn;
     LocalDate returnedOn;
@@ -18,9 +19,10 @@ class Loan {
 
     protected Loan() {}
 
-    Loan(long memberId, long bookId, LocalDate today) {
+    Loan(long memberId, long bookId, String bookTitle, LocalDate today) {
         this.memberId = memberId;
         this.bookId = bookId;
+        this.bookTitle = bookTitle;
         borrowedOn = today;
         dueOn = today.plusDays(14);
     }

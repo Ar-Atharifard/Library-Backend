@@ -16,7 +16,7 @@ class RulesTest {
     @Test
     void chargesOnlyForDaysAfterDueDate() {
         LocalDate start = LocalDate.of(2026, 1, 1);
-        Loan loan = new Loan(1, 1, start);
+        Loan loan = new Loan(1, 1, "Test book", start);
         assertEquals(start.plusDays(14), loan.dueOn);
         loan.close(loan.dueOn, 10_000);
         assertEquals(0, loan.fine);

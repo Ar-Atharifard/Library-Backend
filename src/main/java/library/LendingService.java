@@ -10,10 +10,10 @@ import static library.ApiError.*;
 @Service
 @Transactional
 class LendingService {
-    record LoanView(long id, long bookId, LocalDate borrowedOn, LocalDate dueOn,
+    record LoanView(long id, long bookId, String bookTitle, LocalDate borrowedOn, LocalDate dueOn,
                     LocalDate returnedOn, long fine, boolean settled) {
         LoanView(Loan loan) {
-            this(loan.id, loan.bookId, loan.borrowedOn, loan.dueOn, loan.returnedOn, loan.fine, loan.settled);
+            this(loan.id, loan.bookId, loan.bookTitle, loan.borrowedOn, loan.dueOn, loan.returnedOn, loan.fine, loan.settled);
         }
     }
 
@@ -61,7 +61,7 @@ class LendingService {
             if (book.availableCopies == 0) throw conflict("No copy is available.");
             book.availableCopies--;
         }
-        return new LoanView(loans.save(new Loan(memberId, bookId, today)));
+        return new LoanView(loans.save(new Loan(memberId, bookId, book.title, today)));
     }
 
     ReservationView reserve(long memberId, long bookId) {
