@@ -28,15 +28,17 @@ Register a user and log in with the same email and password. Paste the returned 
 
 Book search accepts `q`, `category`, `available`, `sort=title,asc`, `page` and `size`. Pagination starts at zero. Stock updates take the total copy count and derive available copies from active loans and assigned reservations.
 
-## Lending rules
+## Architecture
 
-The app is a layered monolith with packages for auth, catalog, lending, and reservations. Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. Checkout is a plain Java use case that owns the `BorrowingStore` interface. The JPA adapter implements it, the service keeps the operation in one transaction, and the HTTP layer maps checkout rejections to problem responses. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books. A database lock wait longer than three seconds returns `409 concurrent_change`; retry the request after the competing transaction finishes.
+The API is a layered monolith organized by feature. A plain Java checkout use case owns the lending rules, and PostgreSQL row locks keep checkout and reservation updates consistent. See [Architecture and decisions](docs/architecture.md) for the data model, locking order, and trade-offs.
+
+## Lending rules
 
 A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. A hold expires after 48 hours. A cancelled or expired hold passes to the next waiting member, or goes back into stock. Expired holds are released by a job that runs every minute. Loan history keeps the title recorded at checkout, including for deleted books.
 
 Due dates and late days use UTC calendar dates. The daily fine defaults to 10,000 IRR and can be set with `LIBRARY_DAILY_FINE`. The admin settlement endpoint records payment handled outside the service.
 
-Loan and stock conflicts include a stable `code` in the problem response, such as `book_unavailable` or `loan_limit`.
+Loan and stock conflicts include a stable `code` in the problem response, such as `book_unavailable` or `loan_limit`. Retry a `409 concurrent_change` after the competing transaction finishes.
 
 ## Demo
 
@@ -44,7 +46,7 @@ Against a disposable instance, run `python3 scripts/demo.py` with `LIBRARY_ADMIN
 
 ## Tests
 
-`mvn test` runs the unit tests. To include integration tests, point the suite at a disposable PostgreSQL database. The suite applies migrations and writes test records.
+With Java 17 or newer and Maven installed, run `mvn test` for the unit tests. To include integration tests, point the suite at a disposable PostgreSQL database. The suite applies migrations and writes test records.
 
 ```sh
 TEST_DB_URL=jdbc:postgresql://localhost:5432/library_test \
