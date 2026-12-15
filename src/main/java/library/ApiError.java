@@ -2,6 +2,8 @@ package library;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import library.lending.checkout.BorrowBook;
+import library.lending.checkout.BorrowingStore;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.*;
@@ -24,6 +26,16 @@ public class ApiError extends ResponseEntityExceptionHandler {
 
     public static ResponseStatusException invalid(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    @ExceptionHandler(BorrowBook.Rejected.class)
+    ProblemDetail rejectedCheckout(BorrowBook.Rejected error) {
+        return conflict(error.code(), error.getMessage()).getBody();
+    }
+
+    @ExceptionHandler(BorrowingStore.Missing.class)
+    ProblemDetail missingCheckoutResource(BorrowingStore.Missing error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
     }
 
     @ExceptionHandler(ConcurrencyFailureException.class)

@@ -1,5 +1,7 @@
 package library.lending;
 
+import library.lending.checkout.LoanView;
+
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import static java.time.temporal.ChronoUnit.DAYS;
@@ -19,12 +21,16 @@ class Loan {
 
     protected Loan() {}
 
-    Loan(long memberId, long bookId, String bookTitle, LocalDate today) {
+    Loan(long memberId, long bookId, String bookTitle, LocalDate borrowedOn, LocalDate dueOn) {
         this.memberId = memberId;
         this.bookId = bookId;
         this.bookTitle = bookTitle;
-        borrowedOn = today;
-        dueOn = today.plusDays(14);
+        this.borrowedOn = borrowedOn;
+        this.dueOn = dueOn;
+    }
+
+    LoanView view() {
+        return new LoanView(id, bookId, bookTitle, borrowedOn, dueOn, returnedOn, fine, settled);
     }
 
     void close(LocalDate today, int dailyFine) {

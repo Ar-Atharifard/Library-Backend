@@ -1,5 +1,8 @@
 package library.lending;
 
+import library.lending.checkout.LoanView;
+
+import library.lending.checkout.BorrowBook;
 import library.reservation.Reservation;
 import library.reservation.ReservationQueue;
 import library.reservation.ReservationRepository;
@@ -16,13 +19,6 @@ import static library.ApiError.*;
 @Service
 @Transactional
 public class LendingService {
-    public record LoanView(long id, long bookId, String bookTitle, LocalDate borrowedOn, LocalDate dueOn,
-                    LocalDate returnedOn, long fine, boolean settled) {
-        LoanView(Loan loan) {
-            this(loan.id, loan.bookId, loan.bookTitle, loan.borrowedOn, loan.dueOn, loan.returnedOn, loan.fine, loan.settled);
-        }
-    }
-
     public record ReservationView(long id, long bookId, boolean assigned, Instant expiresAt) {
         ReservationView(Reservation reservation) {
             this(reservation.id(), reservation.bookId(), reservation.assigned(), reservation.expiresAt());
@@ -34,10 +30,11 @@ public class LendingService {
     private final LoanRepository loans;
     private final ReservationRepository reservations;
     private final Clock clock;
+    private final BorrowBook borrowBook;
     private final ReservationQueue queue;
     private final int dailyFine;
 
-    LendingService(BookRepository books, MemberRepository members, LoanRepository loans, ReservationRepository reservations, Clock clock, ReservationQueue queue,
+    LendingService(BookRepository books, MemberRepository members, LoanRepository loans, ReservationRepository reservations, Clock clock, ReservationQueue queue, BorrowBook borrowBook,
                    @Value("${library.daily-fine:10000}") int dailyFine) {
         if (dailyFine < 1) throw new IllegalArgumentException("Daily fine must be positive.");
         this.books = books;
@@ -45,34 +42,13 @@ public class LendingService {
         this.loans = loans;
         this.reservations = reservations;
         this.clock = clock;
+        this.borrowBook = borrowBook;
         this.queue = queue;
         this.dailyFine = dailyFine;
     }
 
     public LoanView borrow(long memberId, long bookId) {
-        Book book = lockedBook(bookId);
-        lockMember(memberId);
-        LocalDate today = LocalDate.now(clock);
-        if (loans.existsByMemberIdAndReturnedOnIsNullAndDueOnBefore(memberId, today)
-                || loans.existsByMemberIdAndFineGreaterThanAndSettledFalse(memberId, 0)) {
-            throw conflict("borrowing_blocked", "Return overdue books and settle outstanding fines before borrowing.");
-        }
-        if (loans.countByMemberIdAndReturnedOnIsNull(memberId) >= 3) {
-            throw conflict("loan_limit", "The active loan limit is three.");
-        }
-        rejectDuplicateLoan(memberId, bookId);
-
-        var assigned = reservations.findByBookIdAndMemberId(bookId, memberId).filter(Reservation::assigned);
-        if (assigned.isPresent()) {
-            if (!assigned.get().expiresAt().isAfter(Instant.now(clock))) {
-                throw conflict("hold_expired", "The reservation hold has expired.");
-            }
-            reservations.delete(assigned.get());
-        } else {
-            if (!book.hasAvailableCopy()) throw conflict("book_unavailable", "No copy is available.");
-            book.takeCopy();
-        }
-        return new LoanView(loans.save(new Loan(memberId, bookId, book.title(), today)));
+        return borrowBook.execute(memberId, bookId);
     }
 
     public ReservationView reserve(long memberId, long bookId) {
@@ -111,10 +87,10 @@ public class LendingService {
         // The first lookup can precede a concurrent return, so refresh after acquiring both locks.
         Loan loan = ownedLoan(memberId, id);
         entityManager.refresh(loan);
-        if (loan.returnedOn != null) return new LoanView(loan);
+        if (loan.returnedOn != null) return loan.view();
         loan.close(LocalDate.now(clock), dailyFine);
         if (!queue.assignNext(bookId)) book.releaseCopy();
-        return new LoanView(loan);
+        return loan.view();
     }
 
     @jakarta.persistence.PersistenceContext
@@ -126,13 +102,13 @@ public class LendingService {
         entityManager.refresh(loan);
         if (loan.fine == 0) throw conflict("no_fine", "This loan has no fine.");
         loan.settled = true;
-        return new LoanView(loan);
+        return loan.view();
     }
 
     @Transactional(readOnly = true)
     public Page<LoanView> history(long memberId, boolean active, Pageable page) {
         return (active ? loans.findByMemberIdAndReturnedOnIsNull(memberId, page)
-            : loans.findByMemberId(memberId, page)).map(LoanView::new);
+            : loans.findByMemberId(memberId, page)).map(Loan::view);
     }
 
     @Transactional(readOnly = true)

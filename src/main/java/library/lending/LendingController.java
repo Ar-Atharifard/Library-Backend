@@ -1,5 +1,7 @@
 package library.lending;
 
+import library.lending.checkout.LoanView;
+
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import library.PageView;
 import org.springframework.data.domain.*;
@@ -22,17 +24,17 @@ class LendingController {
 
     @PostMapping("/me/loans/{bookId}")
     @ResponseStatus(HttpStatus.CREATED)
-    LendingService.LoanView borrow(@AuthenticationPrincipal Jwt jwt, @PathVariable long bookId) {
+    LoanView borrow(@AuthenticationPrincipal Jwt jwt, @PathVariable long bookId) {
         return lending.borrow(member(jwt), bookId);
     }
 
     @PostMapping("/me/loans/{id}/return")
-    LendingService.LoanView returnLoan(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+    LoanView returnLoan(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         return lending.returnLoan(member(jwt), id);
     }
 
     @GetMapping("/me/loans")
-    PageView<LendingService.LoanView> loans(@AuthenticationPrincipal Jwt jwt,
+    PageView<LoanView> loans(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "false") boolean active,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return new PageView<>(lending.history(member(jwt), active, page(page, size, Sort.by("id").descending())));
@@ -55,7 +57,7 @@ class LendingController {
     }
 
     @PutMapping("/admin/loans/{id}/settlement")
-    LendingService.LoanView settle(@PathVariable long id) {
+    LoanView settle(@PathVariable long id) {
         return lending.settle(id);
     }
 

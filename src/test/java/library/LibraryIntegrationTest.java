@@ -5,6 +5,8 @@ import library.auth.Member;
 import library.auth.MemberRepository;
 import library.catalog.CatalogService;
 import library.lending.LendingService;
+import library.lending.checkout.LoanView;
+import library.lending.checkout.BorrowBook;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -67,19 +69,19 @@ class LibraryIntegrationTest {
         long first = member();
         long second = member();
         long loan = lending.borrow(borrower, book).id();
-        assertConflict(() -> lending.borrow(borrower, book));
+        assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(borrower, book));
         assertConflict(() -> catalog.delete(book));
         lending.reserve(first, book);
         lending.reserve(second, book);
 
         now.set(now.get().plus(Duration.ofDays(16)));
         long otherBook = book(1);
-        assertConflict(() -> lending.borrow(borrower, otherBook));
+        assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(borrower, otherBook));
         assertEquals(20_000, lending.returnLoan(borrower, loan).fine());
         assertTrue(lending.reservation(first, book).assigned());
         assertFalse(lending.reservation(second, book).assigned());
-        assertConflict(() -> lending.borrow(second, book));
-        assertConflict(() -> lending.borrow(borrower, otherBook));
+        assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(second, book));
+        assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(borrower, otherBook));
         lending.settle(loan);
         lending.borrow(borrower, otherBook);
 
@@ -187,6 +189,8 @@ class LibraryIntegrationTest {
     void loanEndpointsScopeHistoryAndReturnsToOwner() throws Exception {
         String owner = token("USER");
         String other = token("USER");
+        api.perform(post("/api/me/loans/{bookId}", Long.MAX_VALUE).header("Authorization", owner))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.detail").value("Book not found"));
         long book = book(1);
         var created = api.perform(post("/api/me/loans/{bookId}", book).header("Authorization", owner))
             .andExpect(status().isCreated()).andReturn();
@@ -231,7 +235,7 @@ class LibraryIntegrationTest {
         var pool = Executors.newFixedThreadPool(2);
         try {
             var gate = new CyclicBarrier(2);
-            Callable<LendingService.LoanView> task = () -> {
+            Callable<LoanView> task = () -> {
                 gate.await(5, TimeUnit.SECONDS);
                 return lending.returnLoan(borrower, loan);
             };
@@ -263,7 +267,7 @@ class LibraryIntegrationTest {
         lending.expireReservations(book);
         assertTrue(lending.reservation(first, book).assigned());
         now.set(deadline);
-        assertConflict(() -> lending.borrow(first, book));
+        assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(first, book));
 
         assertRace(() -> lending.expireReservations(book), () -> lending.borrow(first, book));
         lending.expireReservations(book);
@@ -345,6 +349,8 @@ class LibraryIntegrationTest {
         try {
             action.run();
             return 201;
+        } catch (BorrowBook.Rejected ex) {
+            return 409;
         } catch (ResponseStatusException ex) {
             return ex.getStatusCode().value();
         }
