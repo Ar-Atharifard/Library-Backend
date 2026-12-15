@@ -21,18 +21,24 @@ Register a user and log in with the same email and password. Paste the returned 
 | Manage books (admin) | `POST /api/books`, `PUT /api/books/{id}`, `DELETE /api/books/{id}` |
 | Borrow and return | `POST /api/me/loans/{bookId}`, `POST /api/me/loans/{id}/return` |
 | Loan history | `GET /api/me/loans` (use `active=true` for current loans) |
-| Join queue or check assignment | `PUT /api/me/reservations/{bookId}`, `GET /api/me/reservations/{bookId}` |
+| Join queue, check assignment, or cancel | `PUT`, `GET`, `DELETE /api/me/reservations/{bookId}` |
 | Record fine settlement (admin) | `PUT /api/admin/loans/{id}/settlement` |
 
 Book search accepts `q`, `category`, `available`, `sort=title,asc`, `page` and `size`. Pagination starts at zero. Stock updates take the total copy count and derive available copies from active loans and assigned reservations.
 
 ## Lending rules
 
-Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books.
+The app is a layered monolith with packages for auth, catalog, lending, and reservations. Controllers handle HTTP, services own transactions, and Flyway manages the PostgreSQL schema. A book row lock serializes stock and queue changes. A member row lock serializes borrowing eligibility across different books.
 
-A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. Holds have no expiry. An assigned copy is excluded from public availability and prevents deletion until claimed and returned. Loan history keeps the title recorded at checkout, including for deleted books.
+A returned copy is held for the first waiting member. That member claims it through the borrow endpoint, subject to the same eligibility rules as any loan. A hold expires after 48 hours. A cancelled or expired hold passes to the next waiting member, or goes back into stock. Expired holds are released by a job that runs every minute. Loan history keeps the title recorded at checkout, including for deleted books.
 
 Due dates and late days use UTC calendar dates. The daily fine defaults to 10,000 IRR and can be set with `LIBRARY_DAILY_FINE`. The admin settlement endpoint records payment handled outside the service.
+
+Loan and stock conflicts include a stable `code` in the problem response, such as `book_unavailable` or `loan_limit`.
+
+## Demo
+
+Against a disposable instance, run `python3 scripts/demo.py` with `LIBRARY_ADMIN_EMAIL` and `LIBRARY_ADMIN_PASSWORD` exported. The script creates a book and two users, races them for the last copy, and checks the reservation handoff. The GitHub Actions workflow runs the Maven suite against PostgreSQL 17 and the demo against Compose.
 
 ## Tests
 
