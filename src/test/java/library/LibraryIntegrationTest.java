@@ -103,7 +103,8 @@ class LibraryIntegrationTest {
     }
 
     @Test
-    void returnAssignsFifoAndFineBlocksUntilSettlement() {
+    void returnAssignsFifoAndFineBlocksUntilSettlement() throws Exception {
+        String admin = token("ADMIN");
         long book = book(1);
         long borrower = member();
         long first = member();
@@ -122,7 +123,9 @@ class LibraryIntegrationTest {
         assertFalse(lending.reservation(second, book).assigned());
         assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(second, book));
         assertThrows(BorrowBook.Rejected.class, () -> lending.borrow(borrower, otherBook));
-        lending.settle(loan);
+        api.perform(put("/api/admin/loans/{id}/settlement", loan).header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.settled").value(true));
         lending.borrow(borrower, otherBook);
 
         long claimed = lending.borrow(first, book).id();
@@ -139,10 +142,18 @@ class LibraryIntegrationTest {
         long book = book(1);
         String user = token("USER");
         String admin = token("ADMIN");
+        api.perform(get("/api/books").header("Authorization", user))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray());
         api.perform(get("/api/books").param("q", "test").param("category", "fiction").param("available", "true")
             .param("sort", "title,desc").header("Authorization", user))
             .andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray());
-        api.perform(get("/v3/api-docs")).andExpect(status().isOk());
+        api.perform(get("/v3/api-docs")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.paths['/api/books'].post.responses['201'].headers.Location").exists())
+            .andExpect(jsonPath("$.paths['/api/books'].post.responses['201'].content['application/json']").exists())
+            .andExpect(jsonPath("$.paths['/api/books'].post.responses['200']").doesNotExist())
+            .andExpect(jsonPath("$.paths['/api/me/loans/{bookId}'].post.responses['409']"
+                + ".content['application/problem+json'].example.code").value("book_unavailable"))
+            .andExpect(jsonPath("$.components.schemas.CheckoutConflict.properties.code.type").value("string"));
         api.perform(delete("/api/books/{id}", book).header("Authorization", user))
             .andExpect(status().isForbidden());
         api.perform(post("/api/books").header("Authorization", admin)
@@ -195,6 +206,22 @@ class LibraryIntegrationTest {
         }
         api.perform(get("/api/books").param("sort", "deleted,asc").header("Authorization", user))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void searchesUnicodeTextAndTreatsWildcardsLiterally() throws Exception {
+        String category = "İstanbul " + UUID.randomUUID();
+        long match = catalog.create(input("İstanbul 100%", "İstanbul_A", category, 1)).id();
+        catalog.create(input("İstanbul 1000", "İstanbulXA", category, 1));
+        String user = token("USER");
+
+        for (String query : java.util.List.of("İstanbul 100%", "İstanbul_A")) {
+            api.perform(get("/api/books").param("q", query).param("category", category)
+                .header("Authorization", user))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(match));
+        }
     }
 
     @Test

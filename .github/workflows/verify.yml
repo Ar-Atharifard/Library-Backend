@@ -43,5 +43,5 @@ jobs:
         run: |
           trap 'docker compose down -v' EXIT
           docker compose up --build -d
-          curl --retry 20 --retry-connrefused --retry-delay 2 -fsS http://localhost:8080/v3/api-docs -o /dev/null
+          curl --retry 20 --retry-all-errors --retry-delay 2 -fsS http://localhost:8080/v3/api-docs -o /dev/null
           python3 scripts/demo.py

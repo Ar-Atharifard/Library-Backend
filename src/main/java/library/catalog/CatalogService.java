@@ -40,9 +40,9 @@ public class CatalogService {
         if (query.indexOf(0) >= 0 || (category != null && category.indexOf(0) >= 0)) {
             throw invalid("Search parameters must not contain a null character.");
         }
-        String pattern = "%" + query.strip().toLowerCase(Locale.ROOT)
+        String pattern = "%" + query.strip()
             .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        return books.search(pattern, category == null ? null : category.strip().toLowerCase(Locale.ROOT),
+        return books.search(pattern, category == null ? null : category.strip(),
             available, page).map(View::new);
     }
 

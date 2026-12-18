@@ -19,8 +19,8 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 
     @Query("""
         select b from Book b where b.deleted = false
-        and (lower(b.title) like :pattern escape '!' or lower(b.author) like :pattern escape '!')
-        and (:category is null or lower(b.category) = :category)
+        and (lower(b.title) like lower(:pattern) escape '!' or lower(b.author) like lower(:pattern) escape '!')
+        and (:category is null or lower(b.category) = lower(cast(:category as String)))
         and (:available is null or (:available = true and b.availableCopies > 0)
              or (:available = false and b.availableCopies = 0))
         """)

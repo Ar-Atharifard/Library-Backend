@@ -12,6 +12,8 @@ docker compose up --build
 
 Compose is for local evaluation. It keeps book and loan data in the `library-data` volume. Use `docker compose down` to stop the stack and keep the data. Use `docker compose down -v` only to reset a disposable database.
 
+If only PostgreSQL appears in `docker compose ps`, run `docker compose ps -a` and `docker compose logs api` to see why the API exited. The JWT secret must be at least 32 bytes. After correcting `.env`, run `docker compose up -d api` to apply the settings.
+
 Open [Swagger UI](http://localhost:8080/swagger-ui.html). The [OpenAPI document](http://localhost:8080/v3/api-docs) can also be imported into Postman.
 
 Register a user and log in with the same email and password. Paste the returned `accessToken` into Swagger's **Authorize** dialog. Use the bootstrap credentials to log in as an admin. Repeated startup keeps the existing admin account. Once the admin exists, the bootstrap settings can be removed. Changing the bootstrap password does not reset an existing admin's password.

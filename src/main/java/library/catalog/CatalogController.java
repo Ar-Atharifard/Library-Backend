@@ -1,6 +1,10 @@
 package library.catalog;
 
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import library.PageView;
@@ -46,6 +50,12 @@ class CatalogController {
     }
 
     @PostMapping("/books")
+    @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201", description = "Book created",
+        headers = @Header(name = HttpHeaders.LOCATION, description = "URI of the created book",
+            schema = @Schema(type = "string", format = "uri-reference")),
+        content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+            schema = @Schema(implementation = CatalogService.View.class)))
     ResponseEntity<CatalogService.View> create(@Valid @RequestBody CatalogService.Input input) {
         var book = catalog.create(input);
         return ResponseEntity.created(URI.create("/api/books/" + book.id())).body(book);
